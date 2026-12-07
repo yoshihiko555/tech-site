@@ -18,13 +18,13 @@ CLI ツールの設定値（モデル名・フラグ等）を参照する際は�
 ```yaml
 # .claude/config/agent-routing/cli-tools.yaml
 codex:
-  model: gpt-5.3-codex
+  model: gpt-6.2-sol
   sandbox:
     analysis: read-only
     implementation: workspace-write
 
 antigravity:
-  model: gemini-3.1-pro-high
+  model: gemini-4-neon-high
 ```
 
 プロジェクト固有の上書き:
@@ -39,7 +39,7 @@ codex:
 
 - `codex.model` = `o3-pro`（local で上書き）
 - `codex.sandbox.analysis` = `read-only`（ベースの値を継続使用）
-- `antigravity.model` = `gemini-3.1-pro-high`（ベースの値を継続使用）
+- `antigravity.model` = `gemini-4-neon-high`（ベースの値を継続使用）
 
 ## 対象ファイル
 

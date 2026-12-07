@@ -18,21 +18,22 @@ CLI ツールの利用可否と設定は `cli-tools.yaml` で一元管理する�
 
 1. `.claude/config/agent-routing/cli-tools.yaml` を読み込む
 2. `.claude/config/agent-routing/cli-tools.local.yaml` があれば上書きを適用する
-3. `{tool}.enabled` を確認する（`false` なら `claude-direct` にフォールバック）
+3. Codex は `codex.enabled` を確認する（`false` なら `claude-direct` にフォールバック）。API はプロファイルの provider の有効化・キー・SDK の利用可否を共通解決し、利用不可なら `claude-direct` に戻す
 4. `agents.{name}.tool` で実行先を決定する
 
 ### ルーティング規則
 
-| `agents.{name}.tool` | 動作                                                                              |
-| -------------------- | --------------------------------------------------------------------------------- |
-| `codex`              | Codex CLI を使用                                                                  |
-| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替え）                        |
-| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                   |
-| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude） |
+| `agents.{name}.tool` | 動作                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `codex`              | Codex CLI を使用                                                                                             |
+| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替えず claude-direct）                                   |
+| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                                              |
+| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude）                            |
+| `api`                | `api_profile` のプロファイルで `orchex llm` を呼ぶ。利用不可時は claude-direct（手順は api-delegation 参照） |
 
 ## サンドボックス実行
 
-Antigravity CLI（`agy`）は sandbox 内で直接実行する。
+Antigravity CLI（`agy`）は sandbox 内で直接実行する（stdin は `< /dev/null` で封じる）。
 Codex CLI は sandbox 内で動作しないため、base + `.local.yaml` マージ後の実効値で
 `codex.requires_sandbox_disable` が `true`（既定値）の場合に限り、呼び出し側で sandbox を
 無効化して実行する。`false` に上書きされた環境では sandbox 内で実行する
@@ -76,13 +77,14 @@ codex exec --model <codex.model> --sandbox <codex.sandbox.implementation> <codex
 
 ```bash
 # config の antigravity.model を --model フラグに展開して使う
-# agy -p モードは stdin を待たないため < /dev/null 不要
+# sandbox 内で直接実行できる。stdin は < /dev/null で封じる
+# 呼び出しの詳細（組み込みの道具だけを指示する、空の回答は失敗として扱う等）は antigravity-delegation rule に従う
 
 # リサーチ
-agy -p "{質問}" --model <antigravity.model> 2>/dev/null
+agy -p "{質問}" --model <antigravity.model> < /dev/null 2>/dev/null
 
 # コードベース分析
-agy -p "{質問}" --model <antigravity.model> --add-dir . 2>/dev/null
+agy -p "{質問}" --model <antigravity.model> --add-dir . < /dev/null 2>/dev/null
 ```
 
 **使う場面:** ライブラリ調査、ドキュメント検索、大規模分析
@@ -131,6 +133,17 @@ codex exec --model <codex.model> --sandbox <codex.sandbox.analysis> <codex.flags
 
 ---
 
+## 実装の担当
+
+- コードの実装は担当の実装エージェント（`backend-python-dev`・`frontend-dev`・`tester` など）が行い、メインは振り分けと結果の確認を行う（ADR-20261129-072）
+- 担当は `cli-tools.yaml` の `implementation_routing`（拡張子の既定表と、プロジェクトのパスの上書き）で決まる。メインがコードを人の入力 1 回あたり `max_direct_lines`（既定 10 行）を超えて書こうとすると、PreToolUse hook が拒否して担当を示す。示された担当に Agent で渡す
+- 拒否を Bash（リダイレクト・`sed -i`・heredoc など）での書き込みで迂回しない
+- 計画やスキルで担当を前もって決めるときは、`"${AI_ORCHESTRA_PYTHON:-python3}" "$AI_ORCHESTRA_DIR/packages/agent-routing/scripts/resolve_impl_agent.py" --project "$PWD" <ファイル>...` を使う。hook と同じ関数で解き、ファイルごとに `path<TAB>agent<TAB>source<TAB>test` を出す（4 列目はテストのファイルなら `test`）
+- TypeScript のバックエンド（`backend-ts-dev`）は既定の表に入っていない（`.ts`・`.js` は general-purpose）。使うプロジェクトは `.local.yaml` の `implementation_routing.paths` で選ぶ
+- サブエージェントの中の編集は止めない。メインそのものが実装役になるヘッドレスの実行（loop-harness の LP-2 の Maker など）は、環境変数 `ORCHEX_IMPL_ROUTING=off` で止める。プロジェクトで止めるときは `.local.yaml` の `implementation_routing.enabled: false`
+
+---
+
 ## 利用可能なエージェント
 
 > **Note**: 各エージェントの実行ツールは `cli-tools.yaml` の `agents.<name>.tool` で決まる。
@@ -156,17 +169,18 @@ codex exec --model <codex.model> --sandbox <codex.sandbox.analysis> <codex.flags
 
 ### Implementation
 
-| Agent                | Role                   |
-| -------------------- | ---------------------- |
-| `frontend-dev`       | React/Vue/Next.js 実装 |
-| `backend-python-dev` | Python バックエンド    |
-| `backend-go-dev`     | Go バックエンド        |
-| `ai-architect`       | AI/ML システム設計     |
-| `ai-dev`             | AI 機能実装            |
-| `prompt-engineer`    | プロンプト設計・最適化 |
-| `rag-engineer`       | RAG パイプライン実装   |
-| `debugger`           | バグ特定・修正         |
-| `tester`             | テストコード作成       |
+| Agent                | Role                    |
+| -------------------- | ----------------------- |
+| `frontend-dev`       | React/Vue/Next.js 実装  |
+| `backend-python-dev` | Python バックエンド     |
+| `backend-go-dev`     | Go バックエンド         |
+| `backend-ts-dev`     | TypeScript バックエンド |
+| `ai-architect`       | AI/ML システム設計      |
+| `ai-dev`             | AI 機能実装             |
+| `prompt-engineer`    | プロンプト設計・最適化  |
+| `rag-engineer`       | RAG パイプライン実装    |
+| `debugger`           | バグ特定・修正          |
+| `tester`             | テストコード作成        |
 
 ### Review
 
@@ -250,7 +264,7 @@ OSS の agency-agents から取り込んだエージェント（`specialized-mcp
 4. **レビューフェーズ**
 
    ```
-   /review  # 全レビュアー並列実行
+   /review  # スマート選定（全レビュアーが必要なら /review all）
    ```
 
 5. **仕上げフェーズ（任意だが推奨）**
