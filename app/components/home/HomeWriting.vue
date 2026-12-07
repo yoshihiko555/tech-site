@@ -144,7 +144,8 @@ onBeforeUnmount(onLeave)
 .thead,
 .row {
   display: grid;
-  grid-template-columns: 2.4em 7em 7.6em minmax(0, 1fr);
+  /* px, not em: .thead and .row use different font sizes, so em columns would not line up. */
+  grid-template-columns: 30px 88px 112px minmax(0, 1fr);
   gap: 14px;
   align-items: center;
 }
