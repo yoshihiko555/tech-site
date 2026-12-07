@@ -1,6 +1,7 @@
 # Library Research Task for Antigravity
 
 When delegating library research to Antigravity, use this prompt template.
+Run it as described in `antigravity-delegation.md` (stdin sealed with `< /dev/null`, `--print-timeout 30m`, output to a file, wait for completion).
 
 ## Prompt Template
 
@@ -56,7 +57,7 @@ Output documentation content in Japanese.
 ## Example Invocation
 
 ```bash
-# Basic library research
+# Basic library research (fixed prompt, no untrusted text; otherwise pass via "$(cat '<dir>/prompt.txt')")
 agy -p "Research the library 'httpx' comprehensively.
 
 Use Google Search to find:
@@ -67,7 +68,7 @@ Use Google Search to find:
 
 [Template structure as above...]
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
 
 # Research with specific focus
 agy -p "Research 'pydantic' v2 with focus on:
@@ -78,23 +79,26 @@ agy -p "Research 'pydantic' v2 with focus on:
 
 [Template structure as above...]
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
 ```
 
 ## Workflow
 
-1. **Run Antigravity research** (background)
+1. **Run Antigravity research** (in a subagent; it can take 10-20 minutes)
 
    ```bash
    agy -p "Research: {library}
 
-   IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+   IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
    ```
 
-2. **Save output to docs**
+2. **Check the result**
+   - An empty answer is a failure even when the exit code is 0 (see `antigravity-delegation.md`)
+
+3. **Save output to docs**
    - Claude saves Antigravity's output to `.claude/docs/libraries/{library}.md`
 
-3. **Update existing docs**
+4. **Update existing docs**
    - If documentation already exists, compare and update
 
 ## Output Location

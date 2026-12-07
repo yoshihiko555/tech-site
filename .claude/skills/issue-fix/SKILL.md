@@ -33,21 +33,22 @@ CLI ツールの利用可否と設定は `cli-tools.yaml` で一元管理する�
 
 1. `.claude/config/agent-routing/cli-tools.yaml` を読み込む
 2. `.claude/config/agent-routing/cli-tools.local.yaml` があれば上書きを適用する
-3. `{tool}.enabled` を確認する（`false` なら `claude-direct` にフォールバック）
+3. Codex は `codex.enabled` を確認する（`false` なら `claude-direct` にフォールバック）。API はプロファイルの provider の有効化・キー・SDK の利用可否を共通解決し、利用不可なら `claude-direct` に戻す
 4. `agents.{name}.tool` で実行先を決定する
 
 ### ルーティング規則
 
-| `agents.{name}.tool` | 動作                                                                              |
-| -------------------- | --------------------------------------------------------------------------------- |
-| `codex`              | Codex CLI を使用                                                                  |
-| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替え）                        |
-| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                   |
-| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude） |
+| `agents.{name}.tool` | 動作                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `codex`              | Codex CLI を使用                                                                                             |
+| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替えず claude-direct）                                   |
+| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                                              |
+| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude）                            |
+| `api`                | `api_profile` のプロファイルで `orchex llm` を呼ぶ。利用不可時は claude-direct（手順は api-delegation 参照） |
 
 ## サンドボックス実行
 
-Antigravity CLI（`agy`）は sandbox 内で直接実行する。
+Antigravity CLI（`agy`）は sandbox 内で直接実行する（stdin は `< /dev/null` で封じる）。
 Codex CLI は sandbox 内で動作しないため、base + `.local.yaml` マージ後の実効値で
 `codex.requires_sandbox_disable` が `true`（既定値）の場合に限り、呼び出し側で sandbox を
 無効化して実行する。`false` に上書きされた環境では sandbox 内で実行する
@@ -403,7 +404,7 @@ git checkout -b {prefix}issue-{番号}-{slug}
 
 Phase 1 の計画に基づいてコードを変更する。
 
-**変更が 3 箇所以上の場合**: 適切な implementation agent に委譲する。
+**コードの実装は担当の implementation agent に委譲する。** 担当は `cli-tools.yaml` の `implementation_routing` で決まる（`"${AI_ORCHESTRA_PYTHON:-python3}" "$AI_ORCHESTRA_DIR/packages/agent-routing/scripts/resolve_impl_agent.py" --project "$PWD" <ファイル>...` で解く）。prompt に実行ツール（Codex CLI 等）や sandbox は書かない。ルーティングは hook が注入する `[Resolved Routing]` とエージェント定義に任せる。
 
 ```
 Task(subagent_type="{agent}", prompt="""
@@ -412,7 +413,7 @@ Task(subagent_type="{agent}", prompt="""
 """)
 ```
 
-**変更が 1-2 箇所の軽微な修正**: オーケストレーターが直接 Edit で実行してよい。
+**オーケストレーターが直接 Edit してよいのは**、人の入力 1 回あたり `implementation_routing.max_direct_lines`（既定 10 行）以内のコードの変更と、コード以外のファイル（`code_extensions` に当たらないもの）の変更だけ。変更の箇所数では決めない。行数を超えると編集の直前の判定（PreToolUse hook）が拒否して担当を示すので、その担当に渡す。Bash での書き込みで迂回しない。
 
 - 既存のコードスタイルに合わせる
 - 小さく安全なステップで修正する

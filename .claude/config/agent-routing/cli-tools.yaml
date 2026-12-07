@@ -15,10 +15,10 @@ codex:
   # .local.yaml で codex.enabled: false にすれば CLI 未インストール環境でも利用可能
   enabled: true
   # codex exec --model <この値> で指定される
-  model: gpt-6.1-sol
+  model: gpt-6.2-sol
   # model patch の妥当性チェック用 allowlist（human-curated menu）
   model_allowlist:
-    - gpt-6.1-sol
+    - gpt-6.2-sol
   sandbox:
     # 読み取り専用: 設計相談・分析・レビュー向け（ファイル変更不可）
     analysis: read-only
@@ -32,41 +32,79 @@ codex:
   # 現行 Claude Code では効かないため、呼び出し側で sandbox を無効化して実行する（Issue #85）
   requires_sandbox_disable: true
 
-# Google Antigravity CLI (https://antigravity.google) — Gemini CLI の後継
-# リサーチ・ドキュメント分析・コードベース理解・マルチモーダル処理で使用
+# Google Antigravity CLI（agy。https://antigravity.google）
+# 調査（Web 検索・ドキュメント・リポジトリの理解）で使用する。改変していない agy を headless（agy -p）で
+# サブエージェントから呼ぶ（規約上の条件と手順: antigravity-delegation ルール、ADR-20261201-074）
 antigravity:
-  # false にすると全 antigravity エージェントが claude-direct にフォールバック
-  # .local.yaml で antigravity.enabled: false にすれば CLI 未インストール環境でも利用可能
+  # false にすると tool: antigravity のエージェントは claude-direct にフォールバックする
+  # agy を使わない（未導入、アカウントの規約が異なる等）プロジェクトは .local.yaml で false にする
   enabled: true
-  # agy -p "..." --model <この値> で指定される
-  # 未指定（空文字）の場合は --model フラグを省略し CLI デフォルトモデルを使用
-  # 注意: agy は無効な slug でも exit 0 でデフォルトモデルに黙ってフォールバックする
-  model: gemini-4-argon-high
-  # model の妥当性チェック用 allowlist（コマンド構築時に警告判定へ使用）
-  # `agy models` の出力に合わせる（2026-10-19 / agy 1.3.5 で確認）。
-  # アカウントで使えるモデルが異なる場合は .local.yaml で上書き拡張する
+  # agy -p "..." --model <この値> で指定する。空文字なら --model を省略し CLI の既定モデルを使う
+  # 接尾辞付きの名前（-high 等）を使い、--effort とは併用しない（併用すると agy が exit 1 で止まる）
+  model: gemini-4-neon-high
+  # model の事前チェック用 allowlist（含まれないと警告する。agy 1.5 は無効なモデル名を exit 1 で止める）
+  # `agy models` の出力に合わせる（2026-12-01 / agy 1.5.13 で確認）。Argon（gemini-pro-orchestrator-argon）は
+  # 廃止予定のため載せない。アカウントで使えるモデルが異なる場合は .local.yaml で上書きする
   model_allowlist:
-    - gemini-4-argon-high
-    - gemini-4-argon-medium
-    - gemini-4-argon-low
-    - gemini-3.8-flash-high
-    - gemini-3.8-flash-medium
-    - gemini-3.8-flash-low
+    - gemini-4-neon-xhigh
+    - gemini-4-neon-high
+    - gemini-4-neon-medium
+    - gemini-4-neon-low
+    - gemini-4-carbon-high
+    - gemini-4-carbon-medium
+    - gemini-4-carbon-low
+    - gemini-4-hydrogen-xhigh
+    - gemini-4-hydrogen-high
+    - gemini-4-hydrogen-medium
+    - gemini-4-hydrogen-low
+    - gemini-pro-orchestrator-neon
+    - gemini-pro-orchestrator
     - claude-opus-5-5-high
     - claude-opus-5-5-medium
     - claude-opus-5-5-low
     - claude-sonnet-5-5-high
     - claude-sonnet-5-5-medium
     - claude-sonnet-5-5-low
-    - gpt-oss-120b-medium
-  # agy コマンドに常に付与するフラグ（不要なら空文字）
+  # agy コマンドに常に付与するフラグ（不要なら空文字）。--dangerously-skip-permissions を含むと agy を使わない
   flags: ""
-  # sandbox 内で実行する（excludedCommands の除外は効かない。通信先の許可が必要: antigravity-delegation 参照）
-  requires_sandbox_disable: false
+  # agy は Claude Code の sandbox 内で実行する（通信先の許可が必要: antigravity-delegation 参照）
 
-# (移行メモ) 旧 gemini: キーは廃止。.local.yaml に残る gemini: 上書きは
-# 読み込み時に antigravity へ正規化される（enabled のみ反映、model/flags は
-# Gemini CLI 固有値のため無視）。agents.*.tool: gemini も antigravity に読み替える。
+# API キーは環境変数または ~/.config/orchex/credentials から解決する。
+# キーをこのファイルや local 設定へ書かないこと。
+api:
+  providers:
+    anthropic:
+      enabled: true
+      model: claude-sonnet-5-5
+      model_allowlist:
+        - claude-sonnet-5-5
+    openai:
+      enabled: true
+      model: gpt-6.2-sol
+      model_allowlist:
+        - gpt-6.2-sol
+    gemini:
+      enabled: true
+      model: gemini-4-neon
+      model_allowlist:
+        - gemini-4-neon
+  profiles:
+    research:
+      provider: gemini
+      features:
+        web_search: true
+        attachments: true
+      tools:
+        repo_read: true
+      limits:
+        timeout_sec: 120
+        max_output_tokens: 16384
+    repo-reader:
+      provider: gemini
+      tools:
+        repo_read: true
+      limits:
+        max_output_tokens: 16384
 
 # エージェント提案（agent-router.py）の判定エンジン（ADR-20261029-062）
 router:
@@ -84,6 +122,43 @@ router:
     # 委譲不要（none）の確率がこの値を超えたら提案しない
     max_p_none: 0.5
 
+# メインセッションが人の入力 1 回で直接編集できるコードの行数（ADR-20261129-072）
+# .local.yaml で上書きできる。実行時だけ無効にするには ORCHEX_IMPL_ROUTING=off。
+implementation_routing:
+  enabled: true
+  max_direct_lines: 10
+  default_agent: general-purpose
+  test_agent: tester
+  code_extensions:
+    [
+      .py, .pyi, .ts, .tsx, .js, .jsx, .mjs, .cjs, .go, .rs, .java, .kt, .swift, .rb, .php,
+      .c, .h, .cpp, .hpp, .cs, .sql, .css, .scss, .sass, .less, .vue, .svelte, .sh, .bash, .zsh, .ipynb,
+    ]
+  test_patterns:
+    [
+      "test_*.py",
+      "*_test.py",
+      "*_test.go",
+      "*.test.*",
+      "*.spec.*",
+      "tests/**",
+      "**/tests/**",
+      "__tests__/**",
+      "**/__tests__/**",
+    ]
+  extensions:
+    .py: backend-python-dev
+    .go: backend-go-dev
+    .tsx: frontend-dev
+    .jsx: frontend-dev
+    .vue: frontend-dev
+    .svelte: frontend-dev
+    .css: frontend-dev
+    .scss: frontend-dev
+  # パスごとの上書きは上から順に照合し、最初の一致を使う。
+  # 例: [{ pattern: "server/**", agent: general-purpose }]
+  paths: []
+
 # Claude Code サブエージェントの設定
 subagent:
   # 全エージェント .md のフロントマター model に適用されるデフォルトモデル
@@ -94,7 +169,7 @@ subagent:
 
 # 言語プロトコル
 language:
-  # Codex/Gemini への質問に使う言語（英語の方が精度が高い傾向）
+  # Codex への質問に使う言語（英語の方が精度が高い傾向）
   cli_query: english
   # ユーザーへの出力に使う言語
   user_output: japanese
@@ -116,11 +191,12 @@ review:
 
 # エージェントルーティング
 # 各エージェントが使用するツールを定義する。
-# tool: "codex" | "antigravity" | "claude-direct" | "auto"
+# tool: "codex" | "antigravity" | "claude-direct" | "auto" | "api"
 #   - codex: Codex CLI を使用
-#   - antigravity: Antigravity CLI（agy）を使用（旧値 "gemini" は読み替え）
+#   - antigravity: Antigravity CLI（agy）を使用（旧値 "gemini" は claude-direct として扱う）
 #   - claude-direct: 外部CLIを呼ばず自身で処理
 #   - auto: タスクに応じて codex / antigravity / claude-direct を使い分け
+#   - api: api_profile のプロファイルで API を呼ぶ（利用不可時は claude-direct）
 agents:
   # --- レビュー・設計分析系（Claude Code 直接）---
   adversarial-reviewer:
@@ -143,8 +219,6 @@ agents:
     tool: claude-direct
   security-reviewer:
     tool: claude-direct
-  spec-reviewer:
-    tool: claude-direct
   ux-reviewer:
     tool: claude-direct
   # debugger は分析役（Edit を持たない）。tool を codex に切り替えた場合も read-only で呼ぶ
@@ -160,6 +234,9 @@ agents:
     tool: codex
     sandbox: workspace-write
   backend-python-dev:
+    tool: codex
+    sandbox: workspace-write
+  backend-ts-dev:
     tool: codex
     sandbox: workspace-write
   frontend-dev:
@@ -183,7 +260,14 @@ agents:
     tool: auto
     model: null
 
-  # --- リサーチ系（Antigravity CLI）---
+  # --- 探索系（該当箇所の収集は Antigravity CLI、判定は Claude。API で探索するなら .local.yaml で tool: api と api_profile: repo-reader）---
+  # 2026-12-02 の本評価（docs/evaluation/repo-understanding/report-2026-12-02.md）で agy が採用条件を満たした
+  spec-reviewer:
+    tool: antigravity
+  reverse-coordinator:
+    tool: antigravity
+
+  # --- リサーチ系（Antigravity CLI。API で調べるなら .local.yaml で tool: api と api_profile: research）---
   researcher:
     tool: antigravity
     model: null

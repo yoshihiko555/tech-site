@@ -64,6 +64,7 @@ function choose(i: number) {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (isImeComposing(e)) return
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     const step = e.key === 'ArrowDown' ? 1 : -1
@@ -83,6 +84,7 @@ function onKey(e: KeyboardEvent) {
 function onGlobalKey(e: KeyboardEvent) {
   // not while the top page's intro covers the screen
   if (citySignals.covered) return
+  if (isImeComposing(e)) return
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     open.value = !open.value

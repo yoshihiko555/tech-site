@@ -29,21 +29,22 @@ CLI ツールの利用可否と設定は `cli-tools.yaml` で一元管理する�
 
 1. `.claude/config/agent-routing/cli-tools.yaml` を読み込む
 2. `.claude/config/agent-routing/cli-tools.local.yaml` があれば上書きを適用する
-3. `{tool}.enabled` を確認する（`false` なら `claude-direct` にフォールバック）
+3. Codex は `codex.enabled` を確認する（`false` なら `claude-direct` にフォールバック）。API はプロファイルの provider の有効化・キー・SDK の利用可否を共通解決し、利用不可なら `claude-direct` に戻す
 4. `agents.{name}.tool` で実行先を決定する
 
 ### ルーティング規則
 
-| `agents.{name}.tool` | 動作                                                                              |
-| -------------------- | --------------------------------------------------------------------------------- |
-| `codex`              | Codex CLI を使用                                                                  |
-| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替え）                        |
-| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                   |
-| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude） |
+| `agents.{name}.tool` | 動作                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `codex`              | Codex CLI を使用                                                                                             |
+| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替えず claude-direct）                                   |
+| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                                              |
+| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude）                            |
+| `api`                | `api_profile` のプロファイルで `orchex llm` を呼ぶ。利用不可時は claude-direct（手順は api-delegation 参照） |
 
 ## サンドボックス実行
 
-Antigravity CLI（`agy`）は sandbox 内で直接実行する。
+Antigravity CLI（`agy`）は sandbox 内で直接実行する（stdin は `< /dev/null` で封じる）。
 Codex CLI は sandbox 内で動作しないため、base + `.local.yaml` マージ後の実効値で
 `codex.requires_sandbox_disable` が `true`（既定値）の場合に限り、呼び出し側で sandbox を
 無効化して実行する。`false` に上書きされた環境では sandbox 内で実行する
@@ -78,7 +79,7 @@ Store the resolved values mentally as `$LANG`, `$TEST_FRAMEWORK`, `$TEST_CMD` fo
 
 ### 2. Resolve Agent Routing from Config
 
-Read `.claude/config/agent-routing/cli-tools.yaml` (and `.local.yaml` if present) to determine which tool each agent should use. This is mandatory — the TDD skill must respect the project's routing configuration.
+The tool, sandbox, and model of each agent come from the `[Resolved Routing]` block that the SubagentStart hook injects into the subagent (see the routing enforcement rule below). The orchestrator only chooses which agent runs each phase.
 
 Key agents used in TDD:
 
@@ -89,14 +90,17 @@ Key agents used in TDD:
 | Refactor (apply)           | `$IMPL_AGENT` (same as Implementation)     | `agents.<lang-dev>.tool`    |
 | Refactor review (optional) | `code-reviewer`                            | `agents.code-reviewer.tool` |
 
-Select the implementation agent based on `$LANG`:
+Select the implementation agent (`$IMPL_AGENT`) with the implementation-routing CLI, which resolves the agent with the same functions as the pre-edit guard (`implementation_routing` merged from `cli-tools.yaml` and `.local.yaml`). Pass the implementation (non-test) files of the target; do not pick the agent from `$LANG` yourself:
 
-- Python → `backend-python-dev`
-- TypeScript/JavaScript → `frontend-dev`
-- Go → `backend-go-dev`
-- Other → `general-purpose`
+```bash
+"${AI_ORCHESTRA_PYTHON:-python3}" "$AI_ORCHESTRA_DIR/packages/agent-routing/scripts/resolve_impl_agent.py" --project "$PWD" {implementation files}...
+```
 
-**Routing enforcement rule**: Delegate each phase with `Task(subagent_type="{agent}", prompt="...")` regardless of the `agents.<name>.tool` value. Do NOT write CLI names, sandbox modes, or model names in the prompt: the hook appends `[Resolved Routing]` (tool / sandbox / model, merged from `cli-tools.yaml` and `.local.yaml`) to the subagent prompt and the agent definition follows it. The orchestrator must not write test or implementation code itself in a delegated phase. The agents with a fixed tool (`tester`, `backend-python-dev`, `frontend-dev`, `backend-go-dev`) stop without editing and report when their resolved routing cannot edit files (tool `antigravity`, or `codex` with sandbox `read-only`; the stop rule lives in each agent definition because only the agent sees `[Resolved Routing]`). `general-purpose` (Other languages) has no such stop rule; it uses `tool: auto` and chooses how to write by itself. When a writing phase (Red / Green / Refactor) comes back with that report, stop and report the misconfiguration to the user (implementation agents need `codex` + `workspace-write` or `claude-direct` in `cli-tools.yaml` / `.local.yaml`); do not work around it by editing in the orchestrator.
+- Each output line is `path<TAB>agent<TAB>source<TAB>test` (the 4th column is `test` for a test file, otherwise `-`). Use the `agent` of the implementation files as `$IMPL_AGENT`. If they resolve to different agents, run the cycle per agent group
+- If the CLI cannot run (non-zero exit, or the number of lines does not match the files) or every line has agent `-`, use `general-purpose`
+- Test writing stays with `tester` (a test-only phase; ADR-20261129-073)
+
+**Routing enforcement rule**: Delegate each phase with `Task(subagent_type="{agent}", prompt="...")` regardless of the `agents.<name>.tool` value. Do NOT write CLI names, sandbox modes, or model names in the prompt: the SubagentStart hook injects `[Resolved Routing]` (tool / sandbox / model, merged from `cli-tools.yaml` and `.local.yaml`) into the subagent as hook context outside the prompt, and the agent definition follows it. The orchestrator must not write test or implementation code itself in a delegated phase. The agents with a fixed tool (`tester`, `backend-python-dev`, `frontend-dev`, `backend-go-dev`, `backend-ts-dev`) stop without editing and report when their resolved routing cannot edit files (tool `antigravity`, or `codex` with sandbox `read-only`; the stop rule lives in each agent definition because the agent is the one that receives and follows `[Resolved Routing]`). `general-purpose` (the fallback) has no such stop rule; it uses `tool: auto` and chooses how to write by itself. When a writing phase (Red / Green / Refactor) comes back with that report, stop and report the misconfiguration to the user (implementation agents need `codex` + `workspace-write` or `claude-direct` in `cli-tools.yaml` / `.local.yaml`); do not work around it by editing in the orchestrator.
 
 ---
 
@@ -225,7 +229,7 @@ Target: 80%+ line coverage on the new module.
 
 - Language: $LANG
 - Test Framework: $TEST_FRAMEWORK
-- Routing: tester=$TESTER_TOOL, impl=$IMPL_TOOL
+- Agents: test=tester, impl=$IMPL_AGENT
 
 ### Test Cases
 

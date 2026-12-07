@@ -1,5 +1,10 @@
 # Antigravity CLI Use Cases
 
+All examples assume the rules in `antigravity-delegation.md`: seal stdin with `< /dev/null`, add `--print-timeout 30m`,
+omit `--model` when `antigravity.model` is `(CLI default)`, and run long jobs with output redirected to a file.
+For repository reads, tell agy to use only the built-in tools (grep_search, find_by_name, list_dir, view_file) and not run_command.
+An empty answer is a failure even when the exit code is 0.
+
 ## Use Case Categories
 
 ### 1. Pre-Implementation Research
@@ -15,7 +20,7 @@ Include:
 - Common pitfalls to avoid
 - Example implementations
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
 
 # Framework-specific research
 agy -p "Research the latest FastAPI authentication patterns.
@@ -24,12 +29,12 @@ Focus on:
 - Dependency injection patterns
 - Testing strategies
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
 ```
 
 ### 2. Repository-Wide Understanding
 
-Pass the whole repository with `--add-dir` for comprehensive codebase analysis.
+Pass the repository with `--add-dir` for comprehensive codebase analysis.
 
 ```bash
 # Full repository analysis
@@ -39,7 +44,8 @@ agy -p "Analyze this entire codebase and provide:
 3. Key abstractions and their purposes
 4. Suggested areas for improvement
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . 2>/dev/null
+Use only the built-in tools (grep_search, find_by_name, list_dir, view_file). Do not use run_command.
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . --print-timeout 30m < /dev/null 2>/dev/null
 
 # Specific aspect analysis
 agy -p "Trace the data flow for user authentication:
@@ -48,7 +54,8 @@ agy -p "Trace the data flow for user authentication:
 - Database interactions
 - Response formatting
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . 2>/dev/null
+Use only the built-in tools (grep_search, find_by_name, list_dir, view_file). Do not use run_command.
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . --print-timeout 30m < /dev/null 2>/dev/null
 ```
 
 ### 3. Documentation & Web Research
@@ -57,7 +64,7 @@ IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --a
 # Latest documentation
 agy -p "Find and summarize the latest React 19 features and migration guide from official docs
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
 
 # Compare libraries
 agy -p "Compare these Python HTTP clients:
@@ -66,14 +73,16 @@ agy -p "Compare these Python HTTP clients:
 - Feature comparison
 - Community activity
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
 
 # Troubleshooting
 agy -p "Research common causes and solutions for: {error message}
 Search Stack Overflow, GitHub Issues, and official docs
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> 2>/dev/null
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --print-timeout 30m < /dev/null 2>/dev/null
 ```
+
+When the prompt includes untrusted text (error logs, issue bodies, web content), write it to a temporary file and pass it as `"$(cat '<absolute path>')"` instead of embedding it in the shell string.
 
 ### 4. Code Migration Analysis
 
@@ -85,7 +94,8 @@ agy -p "Analyze our codebase for Django to FastAPI migration:
 - Estimate migration complexity per module
 - Suggest migration order
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . 2>/dev/null
+Use only the built-in tools (grep_search, find_by_name, list_dir, view_file). Do not use run_command.
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . --print-timeout 30m < /dev/null 2>/dev/null
 
 # Version upgrade
 agy -p "Research breaking changes from Python 3.11 to 3.13.
@@ -94,34 +104,36 @@ Cross-reference with our codebase to identify:
 - New features we could adopt
 - Required changes
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . 2>/dev/null
+Use only the built-in tools (grep_search, find_by_name, list_dir, view_file). Do not use run_command.
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir . --print-timeout 30m < /dev/null 2>/dev/null
 ```
 
 ## When NOT to Use Antigravity
 
-| Task                | Reason                                     | Use Instead                  |
-| ------------------- | ------------------------------------------ | ---------------------------- |
-| Design decisions    | Route should follow `agents.<target>.tool` | Resolve via `cli-tools.yaml` |
-| Code implementation | Route should follow `agents.<target>.tool` | Resolve via `cli-tools.yaml` |
-| Debugging           | Route should follow `agents.<target>.tool` | Resolve via `cli-tools.yaml` |
-| Simple file edits   | Overkill                                   | Claude Code directly         |
-| Running tests       | Execution task                             | Claude Code directly         |
+| Task                     | Reason                                     | Use Instead                  |
+| ------------------------ | ------------------------------------------ | ---------------------------- |
+| Design decisions         | Route should follow `agents.<target>.tool` | Resolve via `cli-tools.yaml` |
+| Code implementation      | Route should follow `agents.<target>.tool` | Resolve via `cli-tools.yaml` |
+| Debugging                | Route should follow `agents.<target>.tool` | Resolve via `cli-tools.yaml` |
+| Simple file edits        | Overkill                                   | Claude Code directly         |
+| Running tests            | Execution task                             | Claude Code directly         |
+| Script / batch LLM calls | Not allowed by the terms of use            | `orchex llm`                 |
 
 ## Output Handling
 
-### Piping to Files
+### Saving to Files
+
+Redirect stdout to a file inside a fresh output directory (see the "long-running execution" procedure in `antigravity-delegation.md`), then check that the file is not empty before using it.
 
 ```bash
 agy -p "Generate comprehensive documentation for src/auth/
 
-IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir src/auth 2>/dev/null > docs/auth-module.md
+Use only the built-in tools (grep_search, find_by_name, list_dir, view_file). Do not use run_command.
+IMPORTANT: Do not ask any clarifying questions." --model <antigravity.model> --add-dir src/auth --print-timeout 30m < /dev/null > '<dir>/out.md' 2> '<dir>/err.log'; echo $? > '<dir>/exit'
 ```
+
+Copy `out.md` to the destination (for example `docs/auth-module.md`) only after the exit code and the content are checked.
 
 ## Rate Limits
 
-Free tier (personal Google account):
-
-- 60 requests/minute
-- 1,000 requests/day
-
-Plan accordingly for large research tasks.
+Usage is counted against the subscription quota of the signed-in account. Plan accordingly for large research tasks, and do not rerun an expensive job without a reason (a timeout is not retried).

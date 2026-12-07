@@ -36,21 +36,22 @@ CLI ツールの利用可否と設定は `cli-tools.yaml` で一元管理する�
 
 1. `.claude/config/agent-routing/cli-tools.yaml` を読み込む
 2. `.claude/config/agent-routing/cli-tools.local.yaml` があれば上書きを適用する
-3. `{tool}.enabled` を確認する（`false` なら `claude-direct` にフォールバック）
+3. Codex は `codex.enabled` を確認する（`false` なら `claude-direct` にフォールバック）。API はプロファイルの provider の有効化・キー・SDK の利用可否を共通解決し、利用不可なら `claude-direct` に戻す
 4. `agents.{name}.tool` で実行先を決定する
 
 ### ルーティング規則
 
-| `agents.{name}.tool` | 動作                                                                              |
-| -------------------- | --------------------------------------------------------------------------------- |
-| `codex`              | Codex CLI を使用                                                                  |
-| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替え）                        |
-| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                   |
-| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude） |
+| `agents.{name}.tool` | 動作                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `codex`              | Codex CLI を使用                                                                                             |
+| `antigravity`        | Antigravity CLI（`agy`）を使用（旧値 `gemini` は読み替えず claude-direct）                                   |
+| `claude-direct`      | 外部 CLI を呼ばず Claude で処理                                                                              |
+| `auto`               | タスク種別に応じて選択（深い推論 → Codex、調査 → Antigravity、単純作業 → Claude）                            |
+| `api`                | `api_profile` のプロファイルで `orchex llm` を呼ぶ。利用不可時は claude-direct（手順は api-delegation 参照） |
 
 ## サンドボックス実行
 
-Antigravity CLI（`agy`）は sandbox 内で直接実行する。
+Antigravity CLI（`agy`）は sandbox 内で直接実行する（stdin は `< /dev/null` で封じる）。
 Codex CLI は sandbox 内で動作しないため、base + `.local.yaml` マージ後の実効値で
 `codex.requires_sandbox_disable` が `true`（既定値）の場合に限り、呼び出し側で sandbox を
 無効化して実行する。`false` に上書きされた環境では sandbox 内で実行する
@@ -105,7 +106,7 @@ Codex CLI は sandbox 内で動作しないため、base + `.local.yaml` マー�
 ### Step 2: 会話要約の生成
 
 ここが **スキル実行時に Claude が担当する部分**。Step 1 の出力 JSON に加えて、
-現在の会話コンテキストから以下を要約する（英語で、500文字以内）:
+現在の会話コンテキストから以下を英語で要約する。Codex が追加の質問なしに続きを始められる分量にする:
 
 - 何に取り組んでいたか（What was being worked on）
 - どこまで進んだか（Progress so far）
@@ -239,6 +240,5 @@ files, not part of the change). Do not push; Claude Code creates the PR with
 ## 注意事項
 
 - 引き継ぎファイルは `.claude/handoffs/` に蓄積される（ローカル管理。`.gitignore` に自動追加される（gitignore 同期の対象）。コミットに含めない）
-- 引き継ぐ plan ファイルが決まらない場合（未完了の plan ファイルが無い等）はその旨を表示して終了。旧形式の `.claude/Plans.md` は読まない
-- diff が大きすぎる場合（100行超）は `--stat` のみに切り詰める
+- 引き継ぐ plan ファイルが決まらない場合（未完了の plan ファイルが無い等）はその旨を表示して終了
 - 機密情報（.env 等）は diff に含めない
